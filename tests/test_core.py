@@ -361,6 +361,24 @@ class DolphinTest(unittest.TestCase):
                 self.assertGreater(sum(c.px), 50)
 
 
+class ScreenSetting(unittest.TestCase):
+    def test_screen_cycles_classic_tall_full_and_is_kept(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "s.json")
+            g = Gothi(SettingsScene(), Settings(path))
+            g.key(keys.DOWN)                                       # the row Screen
+            seen = []
+            for _ in range(4):
+                g.key(keys.OK)
+                seen.append((g.settings["screen"], g.h, g.top.rows(g)[1][1]))
+            self.assertEqual(seen, [("tall", 80, "tall 128x80"), ("full", 80, "full 133x80"), ("classic", 64, "classic 128x64"), ("tall", 80, "tall 128x80")])
+            g.key(keys.OK)
+            self.assertEqual(Settings(path)["screen"], "full")
+            self.assertEqual(Settings(path).height, 80)
+            self.assertEqual((Settings(path).width, Settings(path)["screen"]), (133, "full"))
+            self.assertEqual(Settings(os.devnull).width, 128)
+
+
 def make_module(base, name, manifest):
     os.makedirs(os.path.join(base, name), exist_ok=True)
     with open(os.path.join(base, name, "module.json"), "w") as f:
@@ -1330,6 +1348,18 @@ class TouchModuleScenesTest(unittest.TestCase):
 
 @unittest.skipIf(Layout is None, "needs PySDL2")
 class TouchMappingTest(unittest.TestCase):
+    def test_full_screen_is_wider_not_stretched(self):
+        from gothi.sdl_frontend import WIN_H, WIN_W
+        lay = Layout("keyboard", 80, 133)
+        self.assertEqual(lay.scale, 6)                                           # square pixels
+        self.assertEqual(lay.screen, (1, 0, 798, WIN_H))                         # 133 columns of 6 pixels, a pixel of margin on both sides
+        self.assertEqual(lay.to_canvas(1, 0), (0, 0))
+        self.assertIsNone(lay.to_canvas(0, 0))
+        self.assertEqual(lay.to_canvas(WIN_W - 2, WIN_H - 1), (132, 79))
+        self.assertEqual(lay.to_canvas(WIN_W - 1, 0, clamp=True), (132, 0))
+        touch = Layout("touch", 80, 133)                                         # the touch layout keeps its 128 columns
+        self.assertEqual(touch.screen[2], 128 * 4)
+
     def test_window_to_canvas_in_both_layouts(self):
         for mode, scale in (("keyboard", 6), ("touch", 4)):
             lay = Layout(mode)

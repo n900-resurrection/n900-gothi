@@ -269,7 +269,7 @@ class SettingsScene(Scene):
 
     def rows(self, gothi):
         st = gothi.settings
-        return [("Color", ""), ("Screen", "tall 128x80" if st["screen"] == "tall" else "classic 128x64"),
+        return [("Color", ""), ("Screen", {"tall": "tall 128x80", "full": "full 133x80"}.get(st["screen"], "classic 128x64")),
                 ("Anim. border", "black" if st["border"] else "none"), ("Happy mode", "on" if st["happy"] else "off"), ("Tap the screen", "on" if st["touch_screen"] else "off")] + [(m.title, ">") for m in self.mods]
 
     def visible(self, h):
@@ -307,7 +307,7 @@ class SettingsScene(Scene):
             if self.sel == 0 and k in (keys.OK, keys.RIGHT):
                 gothi.push(ColorScene())
             elif self.sel == 1:
-                st["screen"] = "classic" if st["screen"] == "tall" else "tall"
+                st["screen"] = {"classic": "tall", "tall": "full"}.get(st["screen"], "classic")        # classic, tall, full, and round again
                 gothi.h = st.height
                 st.save()
                 gothi.deed("settings_change")

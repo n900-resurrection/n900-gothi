@@ -22,6 +22,8 @@ Successor of [RPi_Zero_Gothi](https://github.com/elPytel/RPi_Zero_Gothi) (Raspbe
 
 ## Touching the screen itself
 
+**Settings > Screen** has three sizes (OK goes round): *classic* 128x64 like the Flipper, *tall* 128x80 (the whole height of the N900, black bars at the sides) and *full* 133x80: five more columns at the sides, so the picture fills the whole 800x480 display with square pixels (nothing is stretched). *full* is used with the keyboard slid out; the touch layout keeps its 128 columns.
+
 With **Settings > Tap the screen** on (off by default: a palm on a phone held with both hands must not press things) a finger works on the screen itself, in both layouts (also with the keyboard slid out):
 
 - **Lists:** a tap selects a row, a tap on the selected row opens it (like OK); a **drag** scrolls the list; a tap on the **title bar** is Back. In a list of buttons for a remote control (the `gothi-ir` module) one tap sends.

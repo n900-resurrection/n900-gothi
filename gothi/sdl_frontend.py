@@ -40,10 +40,10 @@ def map_key(sym, typing=False):
 
 class Layout:
     """Where the screen and the touch buttons are on the 800x480 window."""
-    def __init__(self, mode, h=H):
-        self.mode, self.h = mode, h
-        if mode == "keyboard":
-            self.scale, self.x, self.y = 6, (WIN_W - W * 6) // 2, (WIN_H - h * 6) // 2
+    def __init__(self, mode, h=H, w=W):
+        self.mode, self.h, self.w = mode, h, w
+        if mode == "keyboard":           # w is 128, or 133 with Settings > Screen > full: five more columns fill the 800 pixels at the same scale
+            self.scale, self.x, self.y = 6, (WIN_W - w * 6) // 2, (WIN_H - h * 6) // 2
             self.buttons = {}
         else:
             self.scale, self.x, self.y = 4, 16, 24 if h > 64 else 40
@@ -55,10 +55,10 @@ class Layout:
                 keys.BACK: (cx - 2 * wx, 362, 4 * wx, 90),
             }
             self.buttons_order = [keys.OK, keys.UP, keys.DOWN, keys.LEFT, keys.RIGHT, keys.BACK]
-        self.screen = (self.x, self.y, W * self.scale, h * self.scale)
+        self.screen = (self.x, self.y, (w if mode == "keyboard" else W) * self.scale, h * self.scale)
 
     def to_canvas(self, px, py, clamp=False):
-        """The point of the 128 x h canvas under a point of the window, None when it is outside the screen (clamp=True: the nearest point of it)."""
+        """The point of the canvas (128 or 133 wide, h high) under a point of the window, None when it is outside the screen (clamp=True: the nearest point of it)."""
         x, y, w, h = self.screen
         if clamp:
             px, py = min(max(px, x), x + w - 1), min(max(py, y), y + h - 1)
@@ -86,7 +86,7 @@ class Frontend:
         if not self.win:
             raise RuntimeError(sdl2.SDL_GetError().decode())
         self.canvas = self.buf = self.small = self.arr = None
-        self.paper = self.height = None
+        self.paper = self.height = self.width = None
         self.layout = None
         self.apply_settings()
         self.set_mode("keyboard")
@@ -98,18 +98,24 @@ class Frontend:
         self.running = True
 
     # ---- settings ---------------------------------------------------------
-    def apply_settings(self):
-        """Rebuild the canvas when the height of the screen changed, the colour tables when the colour did."""
+    def want_size(self, mode):
+        """The size of the canvas: the height of Settings > Screen, and the width: 133 for full in the keyboard layout (more pixels at the sides, no stretching), else 128."""
         st = self.gothi.settings
-        if st.height != self.height:
-            self.height = st.height
-            self.gothi.h = self.height
-            self.canvas = Canvas(W, self.height)
-            self.buf = bytearray(W * self.height * 2)           # RGB565, the format of the phone: the blit is a plain scaled copy
+        return (st.width if mode == "keyboard" else W), st.height
+
+    def apply_settings(self):
+        """Rebuild the canvas when its size changed, the colour tables when the colour did."""
+        st = self.gothi.settings
+        w, h = self.want_size(self.layout.mode if self.layout is not None else "keyboard")
+        if (w, h) != (self.width, self.height):
+            self.width, self.height = w, h
+            self.gothi.h = h
+            self.canvas = Canvas(w, h)
+            self.buf = bytearray(w * h * 2)                     # RGB565, the format of the phone: the blit is a plain scaled copy
             self.arr = (ctypes.c_ubyte * len(self.buf)).from_buffer(self.buf)
-            self.small = sdl2.SDL_CreateRGBSurfaceWithFormatFrom(self.arr, W, self.height, 16, W * 2, sdl2.SDL_PIXELFORMAT_RGB565)
+            self.small = sdl2.SDL_CreateRGBSurfaceWithFormatFrom(self.arr, w, h, 16, w * 2, sdl2.SDL_PIXELFORMAT_RGB565)
             if self.layout is not None:
-                self.layout = Layout(self.layout.mode, self.height)
+                self.layout = Layout(self.layout.mode, h, w)
             self.snapshot = None
         if st.color != self.paper:
             self.paper = st.color
@@ -121,9 +127,10 @@ class Frontend:
     # ---- mode -------------------------------------------------------------
     def set_mode(self, mode):
         if self.layout is None or self.layout.mode != mode:
-            self.layout = Layout(mode, self.height)
+            self.layout = Layout(mode, self.height, self.width)
             self.gothi.mode = mode
             self.snapshot = None
+            self.apply_settings()                               # the canvas may have another width in this layout
 
     def auto_mode(self, now):
         if self.want in ("keyboard", "touch"):
