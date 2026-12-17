@@ -1,5 +1,6 @@
 """Tests of gothi/wifi.py (scan parsing, statistics, saved networks), fictional networks:  python3 -m unittest discover -s tests"""
 import os
+import tempfile
 import sys
 import unittest
 
@@ -153,6 +154,10 @@ class ScanRunTest(unittest.TestCase):
 class FallbackTest(unittest.TestCase):
     """scan() without a runner: sudo first (a fresh scan), then the plain tool (the cache of the last scan)."""
 
+    def setUp(self):
+        self.addCleanup(setattr, wifi, "bring_up", wifi.bring_up)
+        wifi.bring_up = lambda: None                   # never touch the interface of the PC that runs the tests
+
     def fake(self, outputs):
         calls = []
 
@@ -193,6 +198,64 @@ class FallbackTest(unittest.TestCase):
             self.assertEqual(wifi.scan(), [])
         finally:
             wifi._iwlist = orig
+
+
+class InterfaceTest(unittest.TestCase):
+    """The phone takes wlan0 down when it is not connected: scan() has to switch it on."""
+
+    def setUp(self):
+        fd, self.flags = tempfile.mkstemp()
+        os.close(fd)
+        self.addCleanup(os.remove, self.flags)
+        self.calls, self.mode = [], "normal"
+        fd, self.routes = tempfile.mkstemp()
+        os.close(fd)
+        self.addCleanup(os.remove, self.routes)
+        wifi._raised = False
+
+    def put(self, value):
+        with open(self.flags, "w") as f:
+            f.write(value + "\n")
+
+    def runner(self, cmd, **kw):
+        self.calls.append(cmd)
+        out = ""
+        if cmd[0] == "dbus-send":
+            out = '   string "%s"' % self.mode
+        elif cmd[-1] in ("up", "down"):
+            self.put("0x1003" if cmd[-1] == "up" else "0x1002")
+        return type("P", (), {"stdout": out})()
+
+    def raise_it(self):
+        wifi.bring_up(self.runner, sleep=lambda s: None, path=self.flags)
+
+    def test_a_down_interface_is_switched_on_and_off_again(self):
+        self.put("0x1002")
+        self.raise_it()
+        self.assertTrue(wifi.is_up(self.flags))
+        self.assertIn(["sudo", "/sbin/ifconfig", "wlan0", "up"], self.calls)
+        wifi.release(self.runner, self.routes)
+        self.assertFalse(wifi.is_up(self.flags))
+
+    def test_a_connected_interface_stays_on(self):
+        self.put("0x1002")
+        self.raise_it()
+        with open(self.routes, "w") as f:
+            f.write("Iface\tDestination\tGateway\nwlan0\t00000000\t010200C0\n")
+        wifi.release(self.runner, self.routes)
+        self.assertTrue(wifi.is_up(self.flags))
+
+    def test_an_up_interface_is_left_alone(self):
+        self.put("0x1003")
+        self.raise_it()
+        wifi.release(self.runner, self.routes)
+        self.assertEqual(self.calls, [])
+
+    def test_flight_mode_keeps_the_radio_off(self):
+        self.put("0x1002")
+        self.mode = "flight"
+        self.raise_it()
+        self.assertFalse(wifi.is_up(self.flags))
 
 
 class SavedTest(unittest.TestCase):

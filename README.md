@@ -134,7 +134,7 @@ The bundled module **Wi-Fi scan** (menu Modules) shows what the phone's Wi-Fi he
 - **Summary**: counts by security, hidden and open networks, the strongest one, and how many different networks were seen since the module was opened.
 - **Saved networks**: the Wi-Fi networks stored in the phone (the connection manager's list), `*` marks those in range. It only lists them; connecting is not done yet.
 
-A scan takes about a second and repeats every 5 seconds while one of the screens is on top. A normal user can only read the *results of the last scan* on the N900 (often one network), a fresh scan needs root, so the package installs one narrow `sudo` rule, `user ALL = NOPASSWD: /sbin/iwlist wlan0 scan` (in `/etc/sudoers.d/gothi.sudoers`, removed with the package). Without it the module falls back to the stale results. The data code is `gothi/wifi.py` (parsing, channel and summary maths, saved networks) and is meant to be reused by other modules.
+A scan takes about a second and repeats every 5 seconds while one of the screens is on top. A normal user can only read the *results of the last scan* on the N900 (often one network), a fresh scan needs root, so the package installs a narrow `sudo` rule, `user ALL = NOPASSWD: /sbin/iwlist wlan0 scan` (in `/etc/sudoers.d/gothi.sudoers`, removed with the package). Without it the module falls back to the stale results. When the phone is not connected to a network it takes `wlan0` down and a scan finds nothing: the scan then switches it on (`sudo /sbin/ifconfig wlan0 up`, two more rules for up and down), but not in flight mode. The data code is `gothi/wifi.py` (parsing, channel and summary maths, saved networks) and is meant to be reused by other modules.
 
 ### Sensors
 

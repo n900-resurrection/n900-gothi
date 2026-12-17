@@ -2,8 +2,12 @@
 `gconftool-2 -R /system/osso/connectivity/IAP`, so everything is testable without a phone. Passive: it only reads what the access points announce."""
 import re
 import subprocess
+import time
 
 CHANNELS_24 = range(1, 14)
+FLAGS = "/sys/class/net/wlan0/flags"
+ROUTES = "/proc/net/route"
+_raised = False               # this process has switched the interface on (release() puts it off again)
 
 
 def parse_scan(text):
@@ -109,14 +113,76 @@ def _iwlist(sudo, runner=subprocess.run):
     return p.stdout
 
 
+def is_up(path=FLAGS):
+    """Is wlan0 up? None when that cannot be told (no such interface: a PC)."""
+    try:
+        with open(path) as f:
+            return bool(int(f.read().strip(), 16) & 1)
+    except (OSError, ValueError):
+        return None
+
+
+def flight_mode(runner=subprocess.run):
+    """The offline (flight) mode of the phone: then the radio stays off."""
+    try:
+        out = runner(["dbus-send", "--system", "--print-reply", "--dest=com.nokia.mce", "/com/nokia/mce/request",
+                      "com.nokia.mce.request.get_device_mode"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                     text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return '"flight"' in out or '"offline"' in out
+
+
+def _ifconfig(state, runner=subprocess.run):
+    runner(["sudo", "/sbin/ifconfig", "wlan0", state], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+           timeout=15, start_new_session=True)
+
+
+def bring_up(runner=subprocess.run, sleep=time.sleep, path=FLAGS):
+    """The phone takes wlan0 down when it is not connected, and then a scan finds nothing: switch it on (not in flight mode)."""
+    global _raised
+    if is_up(path) is not False or flight_mode(runner):
+        return
+    try:
+        _ifconfig("up", runner)
+    except (OSError, subprocess.SubprocessError):
+        return
+    if is_up(path):
+        _raised = True
+        sleep(1)
+
+
+def connected(path=ROUTES):
+    """Is the phone connected over wlan0, that is: does the default route go through it? (The address stays on the interface after a disconnection.)"""
+    try:
+        with open(path) as f:
+            return any(line.split()[:2] == ["wlan0", "00000000"] for line in f)
+    except OSError:
+        return True            # cannot tell: better leave the interface alone
+
+
+def release(runner=subprocess.run, routes=ROUTES):
+    """Put wlan0 off again, if scan() switched it on and it is not connected to anything."""
+    global _raised
+    if not _raised:
+        return
+    _raised = False
+    if not connected(routes):
+        try:
+            _ifconfig("down", runner)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def scan(run=None):
-    """Scan now ([] when the interface is off or the tool fails). Takes about a second on the N900. A fresh scan needs root: the package gothi has a sudo rule
-    for exactly this command; without it the results of the last scan are read (only what somebody scanned before, often one network). `run` is for tests."""
+    """Scan now ([] when the tool fails or the interface stays off). Takes about a second on the N900. An interface that is down is switched on first
+    (bring_up). A fresh scan needs root: the package gothi has sudo rules for exactly these commands; without it the results of the last scan are read (only what somebody scanned before, often one network). `run` is for tests."""
     if run:
         try:
             return parse_scan(run())
         except (OSError, subprocess.SubprocessError):
             return []
+    bring_up()
     for sudo in (True, False):
         try:
             nets = parse_scan(_iwlist(sudo))

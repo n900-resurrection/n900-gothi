@@ -46,12 +46,17 @@ X-Osso-Type=application/x-executable
 EOT
 DEBPACK_ICON="$HERE/icon.png"
 
-# Wi-Fi scan (modules/wifi-scan): a normal user only reads the results of the last scan (often one network), a fresh scan needs root. One narrow sudo rule,
-# the way Maemo packages do it (a file in /etc/sudoers.d, then update-sudoers); the rule is made on the phone, so it is not a conffile.
+# Wi-Fi scan (modules/wifi-scan): a normal user only reads the results of the last scan (often one network), a fresh scan needs root, and so does switching on the interface the phone
+# takes down when it is not connected. Narrow sudo rules,
+# the way Maemo packages do it (a file in /etc/sudoers.d, then update-sudoers); the rules are made on the phone, so it is not a conffile.
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/postinst" <<'EOT'
 #!/bin/sh
-echo "user ALL = NOPASSWD: /sbin/iwlist wlan0 scan" > /etc/sudoers.d/gothi.sudoers
+cat > /etc/sudoers.d/gothi.sudoers <<'RULES'
+user ALL = NOPASSWD: /sbin/iwlist wlan0 scan
+user ALL = NOPASSWD: /sbin/ifconfig wlan0 up
+user ALL = NOPASSWD: /sbin/ifconfig wlan0 down
+RULES
 chmod 644 /etc/sudoers.d/gothi.sudoers
 update-sudoers >/dev/null 2>&1 || true
 exit 0
