@@ -39,7 +39,7 @@ class Battery(Scene):
         lines = ["charging" if b["charging"] else "on battery"]
         if b["mV"]:
             lines.append(f"{b['mV'] / 1000:.2f} V")
-        if b["mAh"] is not None:
+        if b["mAh"] is not None and b["full_mAh"]:
             lines.append(f"{b['mAh']} / {b['full_mAh']} mAh")
         for i, s in enumerate(lines):
             c.text(4, 38 + i * 8, s)

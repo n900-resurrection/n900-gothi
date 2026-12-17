@@ -29,13 +29,25 @@ def _cached(key, ttl, fn):
     return _cache[key][1]
 
 
-def _battery_n900():
-    out = subprocess.run(["hal-device"], capture_output=True, text=True, timeout=10).stdout
+def parse_hal_battery(out):
+    """The battery as the N900 reports it (`hal-device`, the device `bme`), as {'percent', 'mV', 'mAh', 'full_mAh', 'charging'}.
+
+    The percentage is the one the system computes (`battery.charge_level.percentage`). `battery.reporting.last_full` is not a capacity on the N900 (it reads 5
+    while `design` is 1284 mAh), so it is used only when it is plausible, that is not below the current charge and not below half of the design capacity;
+    otherwise the full capacity is the design one."""
     vals = dict(re.findall(r"^\s*(battery\.[\w.]+) = '?(\w+)'?", out, re.M))
-    cur, full = int(vals.get("battery.reporting.current", 0)), int(vals.get("battery.reporting.last_full", 0))
-    return {"percent": min(100, 100 * cur // full) if full else None,
-            "mV": int(vals["battery.voltage.current"]) if "battery.voltage.current" in vals else None,
+    num = lambda k: int(vals[k]) if vals.get(k, "").isdigit() else None
+    cur, design, last_full = num("battery.reporting.current"), num("battery.reporting.design"), num("battery.reporting.last_full")
+    full = last_full if last_full and cur is not None and last_full >= cur and last_full * 2 >= (design or 0) else design or last_full
+    percent = num("battery.charge_level.percentage")
+    if percent is None and cur is not None and full:
+        percent = min(100, 100 * cur // full)
+    return {"percent": min(100, percent) if percent is not None else None, "mV": num("battery.voltage.current"),
             "mAh": cur, "full_mAh": full, "charging": vals.get("battery.rechargeable.is_charging") == "true"}
+
+
+def _battery_n900():
+    return parse_hal_battery(subprocess.run(["hal-device"], capture_output=True, text=True, timeout=10).stdout)
 
 
 def _battery_sysfs():
